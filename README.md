@@ -59,20 +59,20 @@ flowchart LR
 
 ## Tech stack
 
-| Component | Used for | Why |
-| --- | --- | --- |
-| FastAPI + uvicorn | REST API, serves the built dashboard | Async handlers and typed query params |
-| SQLAlchemy (async) + asyncpg | Database access | Non-blocking DB calls |
-| PostgreSQL + pgvector | Postings, resumes, embeddings, analyses | Relational filters and vector search in one database |
-| HNSW index (`vector_cosine_ops`, `m=16`, `ef_construction=64`) | Similarity search | Approximate nearest-neighbour search as the table grows |
-| Redis | Match-result cache | Repeat requests skip the vector search and LLM calls |
-| OpenAI (`text-embedding-3-small`, `gpt-4o-mini`) | Embeddings, tagging, rerank, analysis | Hosted models |
-| Playwright (Chromium) | Crawler | LinkedIn pages need a browser to render |
-| APScheduler | Crawl and cleanup | In-process scheduling |
-| PyMuPDF | PDF text extraction | No separate parser service |
-| React 19 + TypeScript + Vite + Tailwind | Dashboard (`frontend/`) | Typed UI |
-| Docker (multi-stage) + Docker Compose | Packaging and deployment | Node builds the frontend; the Python image ships `dist` only |
-| Locust | Manual load script | Scripted against the API |
+| Component                                                      | Used for                                | Why                                                          |
+| -------------------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------ |
+| FastAPI + uvicorn                                              | REST API, serves the built dashboard    | Async handlers and typed query params                        |
+| SQLAlchemy (async) + asyncpg                                   | Database access                         | Non-blocking DB calls                                        |
+| PostgreSQL + pgvector                                          | Postings, resumes, embeddings, analyses | Relational filters and vector search in one database         |
+| HNSW index (`vector_cosine_ops`, `m=16`, `ef_construction=64`) | Similarity search                       | Approximate nearest-neighbour search as the table grows      |
+| Redis                                                          | Match-result cache                      | Repeat requests skip the vector search and LLM calls         |
+| OpenAI (`text-embedding-3-small`, `gpt-4o-mini`)               | Embeddings, tagging, rerank, analysis   | Hosted models                                                |
+| Playwright (Chromium)                                          | Crawler                                 | LinkedIn pages need a browser to render                      |
+| APScheduler                                                    | Crawl and cleanup                       | In-process scheduling                                        |
+| PyMuPDF                                                        | PDF text extraction                     | No separate parser service                                   |
+| React 19 + TypeScript + Vite + Tailwind                        | Dashboard (`frontend/`)                 | Typed UI                                                     |
+| Docker (multi-stage) + Docker Compose                          | Packaging and deployment                | Node builds the frontend; the Python image ships `dist` only |
+| Locust                                                         | Manual load script                      | Scripted against the API                                     |
 
 ## Design choices
 
@@ -119,8 +119,6 @@ cd frontend && npm ci && npm run build && cd .. && python run.py
 ```
 
 Without `frontend/dist`, `/` serves the legacy UI. API docs: `/docs`.
-
-`seed_jobs.py` imports `SessionLocal`, which is not defined in `app/database.py` (`AsyncSessionLocal` is). It does not run on `main`. Wait for the crawler, or insert postings another way.
 
 Tests in `test_cleanup.py`, `test_crawl_batch.py`, `test_crawl_dedup.py`, `test_crawl_timeout.py`, `test_match_hnsw.py`, and `test_match_redis.py` exercise cleanup SQL, crawl dedup and deadlines, and the match query and cache with fakes. They do not need a live database. Nothing in `.github/workflows/` runs them; the only workflow deploys `main`. `python test_concurrent.py` and `locust -f locustfile.py` are manual and expect a running server.
 

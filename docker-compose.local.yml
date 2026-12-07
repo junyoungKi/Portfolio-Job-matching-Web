@@ -1,0 +1,58 @@
+# Author: Joonyoung Ki
+#
+# Local development stack only. Production (deploy/lightsail.sh) uses docker-compose.yml with an
+# external RDS database and never reads this file.
+#
+#   docker compose -f docker-compose.local.yml up -d --build      # Compose v2
+#   docker-compose -f docker-compose.local.yml up -d --build      # Compose v1 (1.29+)
+#
+# Runs Postgres 16 with pgvector, Redis and the web app, and serves the app on
+# http://localhost:8000. No Caddy and no certificates. A .env file is optional: only the
+# variables listed under web.environment are read from it (or from the shell), and DATABASE_URL
+# always points at the db container below, never at a DATABASE_URL in .env.
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: jobmatch
+      POSTGRES_PASSWORD: jobmatch
+      POSTGRES_DB: job_match
+    ports:
+      # Loopback only. Set LOCAL_DB_PORT in .env or the shell if 5432 is already taken.
+      - "127.0.0.1:${LOCAL_DB_PORT:-5432}:5432"
+    volumes:
+      - pgdata_local:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U jobmatch -d job_match"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  redis:
+    image: redis:7
+
+  web:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://jobmatch:jobmatch@db:5432/job_match
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      # The OpenAI client is created at import time and refuses a missing key, so a placeholder
+      # lets the app start. Embeddings, resume upload and /match need a real key.
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-sk-local-placeholder}
+      OPENAI_TIMEOUT_SECONDS: ${OPENAI_TIMEOUT_SECONDS:-}
+      OPENAI_MAX_RETRIES: ${OPENAI_MAX_RETRIES:-}
+      QUERY_STATS: ${QUERY_STATS:-}
+      MATCH_TIMING: ${MATCH_TIMING:-}
+      UVICORN_LOOP: ${UVICORN_LOOP:-uvloop}
+      PYTHONUNBUFFERED: "1"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+
+volumes:
+  pgdata_local:

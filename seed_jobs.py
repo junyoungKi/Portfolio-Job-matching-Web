@@ -3,10 +3,13 @@ Author: Joonyoung Ki
 
 Seed script that inserts a handful of realistic sample job postings (with embeddings) into the
 database so that the matching pipeline can be tried without running the crawler.
+Needs a real OPENAI_API_KEY for the embeddings. Postings already stored (same company and title)
+are skipped, so running it twice does not duplicate them.
 """
 import asyncio
-from app.database import SessionLocal
-from app.models import JobPosting
+from sqlalchemy import select, text
+from app.database import AsyncSessionLocal, engine
+from app.models import Base, JobPosting
 from app.services.ai import ai_service
 
 # Sample postings (game, aerospace, GPU and cloud roles) used as seed data.
@@ -45,20 +48,33 @@ REALISTIC_JOBS = [
 
 async def seed():
     """Embed each sample posting and save it to the database."""
-    db = SessionLocal()
-    for job in REALISTIC_JOBS:
-        print(f"Embedding & Saving: {job['company']} - {job['title']}...")
-        embedding = ai_service.get_embedding(job['description'])
-        db_job = JobPosting(
-            title=job['title'],
-            company=job['company'],
-            description=job['description'],
-            embedding=embedding
-        )
-        db.add(db_job)
-    db.commit()
-    db.close()
-    print("\n6!")
+    async with engine.begin() as conn:
+        await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+        await conn.run_sync(Base.metadata.create_all)
+
+    saved = 0
+    async with AsyncSessionLocal() as db:
+        for job in REALISTIC_JOBS:
+            exists = await db.scalar(
+                select(JobPosting.id).filter(
+                    JobPosting.company == job['company'], JobPosting.title == job['title']
+                )
+            )
+            if exists is not None:
+                print(f"Already stored: {job['company']} - {job['title']}")
+                continue
+            print(f"Embedding & Saving: {job['company']} - {job['title']}...")
+            embedding = await ai_service.get_embedding(job['description'])
+            db.add(JobPosting(
+                title=job['title'],
+                company=job['company'],
+                description=job['description'],
+                embedding=embedding
+            ))
+            saved += 1
+        await db.commit()
+    await engine.dispose()
+    print(f"\nSaved {saved} sample postings.")
 
 if __name__ == "__main__":
     asyncio.run(seed())

@@ -133,7 +133,39 @@ TODO(owner): 이 이미지가 async 버전 결과로 공개할 실행이 맞는�
 
 ## 로컬 실행
 
-필요 조건: Python 3.11 (Dockerfile 기준), `pgvector` 확장이 설치된 PostgreSQL, OpenAI API 키, Node 20.19+ 또는 22 (대시보드 빌드에만 필요). Redis는 선택 사항입니다.
+### Docker로 실행 (명령 하나)
+
+필요 조건: Compose v2(`docker compose`) 또는 docker-compose 1.29 이상(`docker-compose`)이 있는 Docker. `.env`, Python, Node, PostgreSQL, 인증서는 필요 없습니다.
+
+```bash
+git clone https://github.com/junyoungKi/Portfolio-Job-matching-Web.git
+cd Portfolio-Job-matching-Web
+docker compose -f docker-compose.local.yml up -d --build    # v1: docker-compose -f docker-compose.local.yml up -d --build
+curl http://localhost:8000/stats                             # 시작이 끝나면 {"total_jobs":0}
+```
+
+`docker-compose.local.yml`은 `db`(`pgvector/pgvector:pg16`, 이름 있는 볼륨 `pgdata_local`, healthcheck), `redis`, `web`을 띄웁니다. `web`은 DB healthcheck가 통과한 뒤 시작하고, 항상 `DATABASE_URL=postgresql+asyncpg://jobmatch:jobmatch@db:5432/job_match`를 씁니다. 앱 주소는 <http://localhost:8000> 입니다 (대시보드 `/`, API 문서 `/docs`). Caddy는 없습니다. Postgres는 `127.0.0.1:5432`로 열리며, 이 포트가 사용 중이면 `LOCAL_DB_PORT`를 지정합니다. 운영 배포는 이 파일을 쓰지 않습니다. `deploy/lightsail.sh`는 `-f` 없이 `docker-compose.yml`만 사용합니다.
+
+OpenAI 키: 키가 없으면 이 파일은 자리표시자 `sk-local-placeholder`를 넘깁니다. OpenAI 클라이언트는 키가 아예 없으면 시작하지 않기 때문입니다. 앱은 시작되고 `/stats`, `/`, `/docs`는 동작하지만, OpenAI를 부르는 기능은 실패합니다. `POST /process-resume`은 500(`Analysis failed`, 로그에는 OpenAI 401)을 반환하므로 `/match`에 쓸 이력서가 없고, 크롤링한 공고도 저장되지 않습니다. 전체 파이프라인을 쓰려면 실제 키를 `.env`나 셸에 넣고(`cp .env.example .env` 후 `OPENAI_API_KEY` 수정) `up` 명령을 다시 실행합니다. `.env.example`에는 앱이 읽는 모든 변수가 있습니다. 로컬 파일은 그중 `OPENAI_API_KEY`, `OPENAI_TIMEOUT_SECONDS`, `OPENAI_MAX_RETRIES`, `QUERY_STATS`, `MATCH_TIMING`, `UVICORN_LOOP`, `LOCAL_DB_PORT`만 읽고, `.env`의 `DATABASE_URL`은 무시합니다.
+
+크롤러는 시작 약 5초 뒤와 그 뒤 6시간마다 실행되며 Chromium으로 LinkedIn을 엽니다. 실제 키가 있으면 새 공고마다 태깅과 임베딩에 OpenAI 토큰을 씁니다.
+
+선택: 샘플 데이터 (공고 6개. 임베딩에 실제 키가 필요합니다. 다시 실행하면 이미 저장된 공고는 건너뜁니다):
+
+```bash
+docker compose -f docker-compose.local.yml exec web python seed_jobs.py
+```
+
+중지, 또는 중지하고 로컬 DB까지 삭제:
+
+```bash
+docker compose -f docker-compose.local.yml down       # pgdata_local 볼륨은 유지
+docker compose -f docker-compose.local.yml down -v    # 로컬 DB도 삭제
+```
+
+### Docker 없이 실행
+
+필요 조건: Python 3.11 (Dockerfile 기준), `pgvector` 확장이 설치된 PostgreSQL, OpenAI API 키, Node 20.19+ 또는 22 (대시보드 빌드에만 필요). Redis는 선택 사항입니다. Docker의 Postgres만 쓰려면 `docker compose -f docker-compose.local.yml up -d db`를 실행합니다. `.env.example`의 `DATABASE_URL`이 이 DB를 가리킵니다.
 
 ```bash
 git clone https://github.com/junyoungKi/Portfolio-Job-matching-Web.git
@@ -143,7 +175,7 @@ pip install -r requirements.txt
 playwright install chromium                          # 크롤러를 쓸 때만 필요
 ```
 
-저장소 루트에 `.env`를 만듭니다.
+저장소 루트에 `.env`를 만듭니다 (`cp .env.example .env`로 모든 변수를 볼 수 있습니다).
 
 ```bash
 OPENAI_API_KEY=sk-...
@@ -169,7 +201,7 @@ cd frontend && npm ci && npm run build && cd .. && python run.py
 
 `frontend/dist`가 없으면 `/`는 레거시 UI로 대체됩니다. API 문서는 `/docs`, 부하 테스트는 `locust -f locustfile.py`입니다.
 
-참고: `seed_jobs.py`는 `app/database.py`에 더 이상 없는 `SessionLocal`을 import하므로 `main`에서는 실행되지 않습니다. 크롤러가 공고를 수집할 때까지 기다리거나 다른 방법으로 공고를 넣어야 합니다.
+샘플 공고 6개는 `python seed_jobs.py`로 넣을 수 있습니다 (실제 OpenAI 키 필요).
 
 ## Docker Compose로 실행
 

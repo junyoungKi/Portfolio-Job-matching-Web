@@ -84,7 +84,39 @@ flowchart LR
 
 ## Run locally
 
-Requirements: Python 3.11 (the Dockerfile version), PostgreSQL with the `vector` extension, an OpenAI API key, and Node 22 to build the dashboard. Redis is optional.
+### With Docker (one command)
+
+Requirements: Docker with Compose v2 (`docker compose`) or docker-compose 1.29+ (`docker-compose`). No `.env`, Python, Node, PostgreSQL, or certificates needed.
+
+```bash
+git clone https://github.com/junyoungKi/Portfolio-Job-matching-Web.git
+cd Portfolio-Job-matching-Web
+docker compose -f docker-compose.local.yml up -d --build    # v1: docker-compose -f docker-compose.local.yml up -d --build
+curl http://localhost:8000/stats                             # {"total_jobs":0} once startup finishes
+```
+
+`docker-compose.local.yml` starts `db` (`pgvector/pgvector:pg16`, named volume `pgdata_local`, healthcheck), `redis`, and `web`. `web` waits for the database healthcheck, always uses `DATABASE_URL=postgresql+asyncpg://jobmatch:jobmatch@db:5432/job_match`, and is served at <http://localhost:8000> (dashboard at `/`, API docs at `/docs`). There is no Caddy. Postgres is published on `127.0.0.1:5432`; set `LOCAL_DB_PORT` if that port is taken. Production never uses this file: `deploy/lightsail.sh` runs plain `docker-compose` against `docker-compose.yml`.
+
+OpenAI key: without one, the file passes the placeholder `sk-local-placeholder`, because the OpenAI client refuses to start with no key at all. The app starts, `/stats`, `/`, and `/docs` work, but anything that calls OpenAI fails: `POST /process-resume` returns 500 (`Analysis failed`, an OpenAI 401 in the logs), so `/match` has no resume to use, and crawled postings are not stored. For the full pipeline, put a real key in `.env` or the shell (`cp .env.example .env`, then edit `OPENAI_API_KEY`) and run the `up` command again. `.env.example` lists every variable the app reads. The local file reads only `OPENAI_API_KEY`, `OPENAI_TIMEOUT_SECONDS`, `OPENAI_MAX_RETRIES`, `QUERY_STATS`, `MATCH_TIMING`, `UVICORN_LOOP`, and `LOCAL_DB_PORT` from it, and ignores any `DATABASE_URL` there.
+
+The crawler starts about 5 seconds after startup and every 6 hours after that. It opens LinkedIn with Chromium. With a real key it spends OpenAI tokens tagging and embedding every new posting.
+
+Optional sample data (six postings; needs a real key for the embeddings; running it again skips postings already stored):
+
+```bash
+docker compose -f docker-compose.local.yml exec web python seed_jobs.py
+```
+
+Stop, or stop and delete the local database:
+
+```bash
+docker compose -f docker-compose.local.yml down       # keeps the pgdata_local volume
+docker compose -f docker-compose.local.yml down -v    # also deletes the local database
+```
+
+### Without Docker
+
+Requirements: Python 3.11 (the Dockerfile version), PostgreSQL with the `vector` extension, an OpenAI API key, and Node 22 to build the dashboard. Redis is optional. To use the Docker Postgres only, run `docker compose -f docker-compose.local.yml up -d db`; the `DATABASE_URL` in `.env.example` points at it.
 
 ```bash
 git clone https://github.com/junyoungKi/Portfolio-Job-matching-Web.git
@@ -94,7 +126,7 @@ pip install -r requirements.txt
 playwright install chromium                          # only needed for the crawler
 ```
 
-Create `.env` in the repo root:
+Create `.env` in the repo root (`cp .env.example .env` lists every variable):
 
 ```bash
 OPENAI_API_KEY=sk-...
